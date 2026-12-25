@@ -1,0 +1,7 @@
+<canvas id="k"></canvas><script type="module">
+import { drawGloup, drawMush } from '../js/art.js';
+window.make = (n, pad) => { const k = document.getElementById('k'); k.width = k.height = n; const c = k.getContext('2d'), u = n / 180; c.scale(u, u);
+  const g = c.createLinearGradient(0, 0, 0, 180); g.addColorStop(0, '#ffd9a8'); g.addColorStop(.55, '#f7a08a'); g.addColorStop(1, '#8c5a86'); c.fillStyle = g; c.fillRect(0, 0, 180, 180);
+  c.translate(90, 90); c.scale(pad, pad); c.translate(-90, -90); c.fillStyle = 'rgba(255,240,201,.55)'; c.beginPath(); c.arc(90, 74, 62, 0, 7); c.fill();
+  c.save(); c.translate(90, 122); c.scale(1.5, 1.5); drawMush(c, 0, 90); c.restore(); c.save(); c.translate(90, 80); c.rotate(-.1); drawGloup(c, 4, 43, false, true); c.restore(); return k.toDataURL('image/png').split(',')[1]; };
+window.ok = 1;</script>
