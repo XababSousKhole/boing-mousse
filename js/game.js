@@ -1,13 +1,16 @@
 // Moteur : physique, économie, sauvegarde. Aucun accès au DOM, donc testable avec Node.
-import { W, MAX_TIER, tierValue, radius, biome, GEYSERS, ROOTS, autoEvery, fuseEvery } from './data.js';
+import { W, tierValue, radius, biome, GEYSERS, ROOTS } from './data.js';
 
 export const MUSH_HALF = 46;
+export const MAX_MUSH = 10;
+// Où apparaît chaque nouveau champignon (ensuite on le fait glisser).
+const SPOTS = [[195, 95], [75, 125], [315, 125], [195, 215], [80, 245], [310, 245], [135, 60], [255, 60], [135, 170], [255, 170]];
 const POWER = 640;
 const BRANCH = { x0: 0, x1: 150, y: 235 };
 
 export function freshSave() {
   return { v: 1, spores: 0, earned: 0, total: 0, pearls: 0, biome: 0, best: 0,
-    bought: 0, manure: 0, gloups: [1], mush: [{ x: 195, h: 95 }],
+    bought: 0, fused: 0, manure: 0, gloups: [1], mush: [{ x: 195, h: 95 }],
     roots: {}, seen: [1], merges: 0, bounces: 0, rate: 0, last: Date.now(), tips: 0,
     opts: { sound: true, music: true } };
 }
@@ -15,10 +18,15 @@ export function freshSave() {
 export class Game {
   constructor(save) {
     this.s = Object.assign(freshSave(), save || {});
+    // Anciennes racines remplacées : les perles sont rendues.
+    for (const [id, cost] of [['nose', l => 3 + l * 2], ['fuse', l => 8 + l * 6]]) {
+      for (let l = 0; l < (this.s.roots[id] || 0); l++) this.s.pearls += cost(l);
+      delete this.s.roots[id];
+    }
     this.groundY = 600; this.top = 120;
     this.events = [];      // lus par le rendu et l'audio à chaque image
     this.t = 0; this.acc = 0;
-    this.autoT = 6; this.fuseT = 5; this.fly = null; this.flyT = 35; this.boost = 0;
+    this.fusing = null; this.fly = null; this.flyT = 35; this.boost = 0;
     this.earnWin = 0; this.winT = 0;
     this.held = null;
     this.gs = [];
@@ -51,18 +59,28 @@ export class Game {
   }
 
   // --- économie ---
-  get cap() { return 10 + this.root('cap'); }
+  get cap() { return 14 + this.root('cap'); }
   get seedTier() { return 1 + this.root('seed'); }
   get comboMax() { return 3 + this.root('combo'); }
   value(t) {
     return tierValue(t) * this.b.mult * Math.pow(1.3, this.s.manure) * (1 + 0.3 * this.root('spore')) * (this.boost > 0 ? 3 : 1);
   }
-  costGloup() { return Math.ceil(this.b.mult * 8 * Math.pow(1.1, this.s.bought) * tierValue(this.seedTier) ** 0.8); }
-  costMush() { const n = this.s.mush.length; return n >= 6 ? Infinity : Math.ceil(this.b.mult * 90 * Math.pow(6, n - 1)); }
+  costGloup() { return Math.ceil(this.b.mult * 8 * Math.pow(1.075, this.s.bought) * tierValue(this.seedTier) ** 0.8); }
+  costMush() { const n = this.s.mush.length; return n >= MAX_MUSH ? Infinity : Math.ceil(this.b.mult * 40 * Math.pow(5, n - 1)); }
   costManure() { return Math.ceil(this.b.mult * 45 * Math.pow(1.95, this.s.manure)); }
-  hasPair() {
-    const c = {};
-    return this.gs.some(g => g.t < MAX_TIER && (c[g.t] = (c[g.t] || 0) + 1) > 1);
+  costFuse() { return Math.ceil(this.b.mult * 14 * Math.pow(1.08, this.s.fused) * (1 - 0.1 * this.root('glue'))); }
+  // Les deux plus petites bestioles identiques.
+  pair() {
+    const by = {};
+    for (const g of [...this.gs].sort((a, b) => a.t - b.t)) { if (by[g.t]) return [by[g.t], g]; by[g.t] = g; }
+    return null;
+  }
+  hasPair() { return !!this.pair(); }
+  buyFuse() {
+    if (this.fusing) return false;
+    const p = this.pair(); if (!p || !this.pay(this.costFuse())) return false;
+    this.s.fused++; if (this.held === p[0] || this.held === p[1]) this.held = null;
+    this.fusing = { a: p[0], b: p[1], t: 0 }; return true;
   }
   // Plein : il faut fusionner. Sauf s'il n'y a rien à fusionner, pour ne jamais être coincé.
   full() { return this.gs.length >= this.cap && this.hasPair(); }
@@ -73,9 +91,8 @@ export class Game {
   }
   buyMush() {
     if (!this.pay(this.costMush())) return false;
-    const spots = [195, 90, 300, 145, 250, 50];
-    const x = spots[this.s.mush.length % 6];
-    this.s.mush.push({ x, h: 80 + (this.s.mush.length % 3) * 45 });
+    const [x, h] = SPOTS.find(([x, h]) => !this.s.mush.some(m => Math.abs(m.x - x) < 60 && Math.abs(m.h - h) < 45)) || SPOTS[this.s.mush.length];
+    this.s.mush.push({ x, h: Math.min(h, this.ground(x) - this.top - 95) });
     this.events.push({ k: 'mush', x }); return true;
   }
   buyManure() { if (!this.pay(this.costManure())) return false; this.s.manure++; this.events.push({ k: 'manure' }); return true; }
@@ -93,12 +110,14 @@ export class Game {
   }
   canTravel() { return this.s.earned >= this.b.goal; }
   travelReward() { return 6 + this.s.biome * 4; }
+  // La somme gagnée depuis le début du niveau a atteint l'objectif : on recommence, plus haut.
   travel() {
     if (!this.canTravel()) return false;
     const s = this.s;
     s.pearls += this.travelReward(); s.biome++; s.best = Math.max(s.best, s.biome);
-    Object.assign(s, { spores: 0, earned: 0, bought: 0, manure: 0, rate: 0, gloups: [this.seedTier], mush: [{ x: 195, h: 95 }] });
-    this.boost = 0; this.held = null; this.fly = null; this.earnWin = this.winT = 0;
+    Object.assign(s, { spores: 0, earned: 0, bought: 0, fused: 0, manure: 0, rate: 0, gloups: [this.seedTier], mush: [{ x: 195, h: 95 }] });
+    s.spores = this.costGloup() * this.root('stash') * 2.5;
+    this.boost = 0; this.held = null; this.fusing = null; this.fly = null; this.earnWin = this.winT = 0;
     this.loadGloups();
     this.events.push({ k: 'travel' });
     return true;
@@ -107,14 +126,9 @@ export class Game {
   // --- luciole ---
   catchFly() {
     if (!this.fly) return null;
-    const r = Math.random(), f = this.fly; this.fly = null; this.flyT = 50 + Math.random() * 45;
-    let kind;
-    if (r < 0.4) { kind = 'boost'; this.boost = 20; }
-    else if (r < 0.75) { kind = 'rain'; this.earn(Math.max(this.s.rate * 45, this.costGloup() * 1.5)); }
-    else if (r < 0.93) { kind = 'pearl'; this.s.pearls += 1; }
-    else { kind = 'jackpot'; this.s.pearls += 4; }
-    this.events.push({ k: 'fly', kind, x: f.x, y: f.y });
-    return kind;
+    const f = this.fly; this.fly = null; this.flyT = 50 + Math.random() * 45;
+    this.boost = 20; this.events.push({ k: 'fly', x: f.x, y: f.y });
+    return true;
   }
 
   // --- fusion ---
@@ -123,20 +137,10 @@ export class Game {
     this.gs = this.gs.filter(g => g !== a && g !== b);
     if (this.held === a || this.held === b) this.held = null;
     this.s.merges++;
-    let n;
-    if (t >= MAX_TIER) { this.s.pearls += 3; n = this.add(MAX_TIER, x, y, 0, -260); }
-    else n = this.add(t + 1, x, y, 0, -320);
+    const n = this.add(t + 1, x, y, 0, -320);
     n.sq = 0.5;
-    this.events.push({ k: 'merge', x, y, t: n.t, king: t >= MAX_TIER });
+    this.events.push({ k: 'merge', x, y, t: n.t });
     return n;
-  }
-  autoFuse() {
-    const by = {};
-    for (const g of [...this.gs].sort((a, b) => a.t - b.t)) {
-      if (g === this.held || g.t >= MAX_TIER) continue;
-      if (by[g.t]) return this.merge(by[g.t], g);
-      by[g.t] = g;
-    }
   }
 
   // --- boucle ---
@@ -153,11 +157,12 @@ export class Game {
       const r = this.earnWin / this.winT / (this.boost > 0 ? 3 : 1);
       s.rate = s.rate ? s.rate * 0.7 + r * 0.3 : r; this.winT = this.earnWin = 0;
     }
-    if ((this.autoT -= dt) <= 0) {
-      this.autoT = autoEvery(this.root('nose'));
-      if (this.gs.length < this.cap) this.sneeze(this.seedTier);
+    if (this.fusing) {
+      const f = this.fusing, { a, b: q } = f; f.t += dt;
+      const mx = (a.x + q.x) / 2, my = (a.y + q.y) / 2, k = 1 - Math.exp(-(6 + f.t * 30) * dt);
+      for (const g of [a, q]) { g.x += (mx - g.x) * k; g.y += (my - g.y) * k; g.vx = g.vy = 0; }
+      if (Math.hypot(a.x - q.x, a.y - q.y) < a.r * 0.9) { this.fusing = null; this.merge(a, q); }
     }
-    if (this.root('fuse') && (this.fuseT -= dt) <= 0) { this.fuseT = fuseEvery(this.root('fuse')); this.autoFuse(); }
     if (this.fly) {
       const f = this.fly; f.age += dt; f.x += f.dir * 38 * dt; f.y = f.y0 + Math.sin(f.age * 2.3) * 26;
       if (f.x < -40 || f.x > W + 40) { this.fly = null; this.flyT = 40; }
@@ -172,7 +177,7 @@ export class Game {
     const br = this.branch();
     for (const g of this.gs) {
       g.sq *= Math.exp(-9 * dt); g.air += dt;
-      if (g === this.held) continue;
+      if (g === this.held || this.isFusing(g)) continue;
       const py = g.y;
       g.vy += b.g * dt; g.vx += wind * dt; g.vx *= 1 - 0.25 * dt;
       if (this.held && this.held.t === g.t) {
@@ -202,7 +207,10 @@ export class Game {
     if (this.held) {
       const a = this.held;
       const m = this.gs.find(g => g !== a && g.t === a.t && Math.hypot(g.x - a.x, g.y - a.y) < a.r + g.r + 7);
-      if (m) this.merge(a, m);
+      if (m && !this.isFusing(m)) {
+        if (this.pay(this.costFuse())) { this.s.fused++; this.merge(a, m); }
+        else if (this.t - (this.poorT || -9) > 1.5) { this.poorT = this.t; this.events.push({ k: 'poor', x: a.x, y: a.y, v: this.costFuse() }); }
+      }
     }
   }
   boing(g, m, u, cy) {
@@ -237,10 +245,11 @@ export class Game {
     g.vy = -hop * (0.9 + Math.random() * 0.2); g.sq = 0.28; g.air = 0;
     this.events.push({ k: 'thud', x: g.x, y: gy, t: g.t });
   }
+  isFusing(g) { return this.fusing && (g === this.fusing.a || g === this.fusing.b); }
   collide() {
     const a = this.gs;
     for (let i = 0; i < a.length; i++) for (let j = i + 1; j < a.length; j++) {
-      const p = a[i], q = a[j]; if (p === this.held || q === this.held) continue;
+      const p = a[i], q = a[j]; if (p === this.held || q === this.held || this.isFusing(p) || this.isFusing(q)) continue;
       const dx = q.x - p.x, dy = q.y - p.y, R = p.r + q.r, d2 = dx * dx + dy * dy;
       if (d2 >= R * R || d2 < 0.01) continue;
       const d = Math.sqrt(d2), nx = dx / d, ny = dy / d, o = (R - d) * 0.25;
@@ -254,7 +263,7 @@ export class Game {
   pick(x, y) {
     if (this.fly && Math.hypot(this.fly.x - x, this.fly.y - y) < 40) return { k: 'fly' };
     let best = null, bd = 1e9;
-    for (const g of this.gs) { const d = Math.hypot(g.x - x, g.y - y) - g.r; if (d < 16 && d < bd) { bd = d; best = g; } }
+    for (const g of this.gs) { if (this.isFusing(g)) continue; const d = Math.hypot(g.x - x, g.y - y) - g.r; if (d < 16 && d < bd) { bd = d; best = g; } }
     if (best) return { k: 'gloup', g: best };
     for (const m of this.s.mush) {
       const my = this.mushY(m);

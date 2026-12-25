@@ -1,4 +1,4 @@
-import { W, GLOUPS, MAX_TIER, ROOTS, biome, fmt } from './data.js';
+import { W, GLOUPS, ROOTS, biome, fmt, radius, shapeOf, lapOf, gloupName, gloupColors } from './data.js';
 import { Game } from './game.js';
 import { drawGloup, drawMush, drawFlower, drawFly, paintScene } from './art.js';
 import * as snd from './audio.js';
@@ -26,7 +26,7 @@ function resize() {
 function repaint() { sc.setTransform(S * D, 0, 0, S * D, 0, 0); paintScene(sc, H, game.b, game, game.s.biome); }
 function sprite(t, st) {
   const k = t + st; if (sprites[k]) return sprites[k];
-  const r = 14 + t * 1.55, m = r * 2.05, cv = document.createElement('canvas'); cv.width = cv.height = Math.ceil(m * 2 * S * D);
+  const r = radius(t), m = r * 2.05, cv = document.createElement('canvas'); cv.width = cv.height = Math.ceil(m * 2 * S * D);
   const x = cv.getContext('2d'); x.scale(S * D, S * D); x.translate(m, m); drawGloup(x, t, r, st === 'b', st === 'o');
   return sprites[k] = { cv, m };
 }
@@ -42,11 +42,12 @@ function drain() {
     else if (e.k === 'thud') puff(e.x, e.y, 2, game.b.moss, 40, 20);
     else if (e.k === 'geyser') { snd.play('geyser'); puff(e.x, e.y - 8, 14, '#ffd0a0', 110, 190); }
     else if (e.k === 'sneeze') { flower = 1; snd.play('sneeze'); puff(W / 2, game.top + 8, 9, '#ffe9b0', 100, -60); }
-    else if (e.k === 'merge') { snd.play('merge', e.t); puff(e.x, e.y, 22, GLOUPS[e.t - 1].c, 190); shake = Math.min(7, 2 + e.t * .5); say(e.x, e.y - 34, e.king ? '+3 perles' : GLOUPS[e.t - 1].name, '#fff', 19, 1.2); }
-    else if (e.k === 'new' && e.t > 1) { news = true; tip(`Nouvelle bestiole : ${GLOUPS[e.t - 1].name} ! +1 perle`, 3.2); }
+    else if (e.k === 'merge') { snd.play('merge', e.t); puff(e.x, e.y, 22, gloupColors(e.t).c, 190); shake = Math.min(7, 2 + e.t * .5); say(e.x, e.y - 34, gloupName(e.t), '#fff', 19, 1.2); }
+    else if (e.k === 'new' && e.t > 1) { news = true; tip(`Nouvelle bestiole : ${gloupName(e.t)} ! +1 perle`, 3.2); }
     else if (e.k === 'mush') { puff(e.x, game.groundY - 90, 14, '#ffb7a0', 120); }
     else if (e.k === 'manure') puff(W / 2, game.groundY - 10, 26, '#8ccf5a', 230, 120);
-    else if (e.k === 'fly') { snd.play('fly'); puff(e.x, e.y, 26, '#ffe56b', 210); const m = { boost: 'Frénésie ×3 !', rain: 'Pluie de spores !', pearl: '+1 perle', jackpot: '+4 perles !!' }[e.kind]; say(e.x, e.y - 26, m, '#ffe56b', 22, 1.6); }
+    else if (e.k === 'fly') { snd.play('fly'); puff(e.x, e.y, 26, '#ffe56b', 210); say(e.x, e.y - 26, 'Frénésie ×3 !', '#ffe56b', 22, 1.6); }
+    else if (e.k === 'poor') { snd.play('no'); say(e.x, e.y - 34, `Fusion : ${fmt(e.v)}`, '#ffb3a8', 17, 1.3); }
     else if (e.k === 'travel') snd.play('travel');
   }
   game.events.length = 0;
@@ -85,39 +86,41 @@ function draw(dt) {
 const set = (el, v) => { if (el.textContent !== v) el.textContent = v; };
 let news = false, tipT = 0;
 function tip(s, sec = 4) { const e = $('#tip'); e.hidden = true; e.textContent = s; void e.offsetWidth; e.hidden = false; tipT = sec; }
-const btn = { gloup: $('#bGloup'), mush: $('#bMush'), manure: $('#bManure') };
+const btn = { gloup: $('#bGloup'), mush: $('#bMush'), manure: $('#bManure'), fuse: $('#bFuse') };
 const cheapRoot = () => ROOTS.some(r => game.root(r.id) < r.max && game.s.pearls >= r.cost(game.root(r.id)));
 function hud() {
   const s = game.s, b = game.b;
   set($('#spores'), fmt(s.spores)); set($('#rate'), fmt(s.rate * (game.boost > 0 ? 3 : 1)) + ' / s'); set($('#pearls'), fmt(s.pearls));
   const p = Math.min(1, s.earned / b.goal), ready = p >= 1;
-  $('#goalFill').style.width = p * 100 + '%'; set($('#goalName'), ready ? 'Le chemin est ouvert : partir !' : b.name); set($('#goalNum'), ready ? '' : `${fmt(s.earned)} / ${fmt(b.goal)}`);
+  $('#goalFill').style.width = p * 100 + '%'; set($('#goalName'), `Niveau ${s.biome + 1}`); set($('#goalNum'), ready ? 'Terminé !' : `${fmt(s.earned)} / ${fmt(b.goal)}`);
   $('#goal').classList.toggle('ready', ready);
   $('#boost').hidden = !(game.boost > 0); set($('#boost'), `Frénésie ×3 : ${Math.ceil(game.boost)} s`);
-  const full = game.full(), cg = game.costGloup(), cm = game.costMush(), ce = game.costManure();
-  set(btn.gloup.children[2], full ? 'Plein : fusionne !' : fmt(cg)); btn.gloup.classList.toggle('off', full || s.spores < cg);
+  const full = game.full(), cg = game.costGloup(), cm = game.costMush(), ce = game.costManure(), cf = game.costFuse(), pair = game.hasPair();
+  set(btn.fuse.children[2], pair ? fmt(cf) : '0 paire'); btn.fuse.classList.toggle('off', !pair || s.spores < cf);
+  set(btn.gloup.children[2], full ? 'Plein' : fmt(cg)); btn.gloup.classList.toggle('off', full || s.spores < cg);
   set(btn.mush.children[2], cm === Infinity ? 'Complet' : fmt(cm)); btn.mush.classList.toggle('off', s.spores < cm);
   set(btn.manure.children[2], fmt(ce)); btn.manure.classList.toggle('off', s.spores < ce);
-  const dots = document.querySelectorAll('.dot'); dots[0].hidden = !cheapRoot(); dots[1].hidden = !news; dots[2].hidden = !ready;
+  const dots = document.querySelectorAll('.dot'); dots[0].hidden = !cheapRoot(); dots[1].hidden = !news; dots[2].hidden = true;
 }
 function coach(dt) {
   if (tipT > 0) { if ((tipT -= dt) <= 0) $('#tip').hidden = true; return; }
   const s = game.s; if (sheetOpen) return;
-  if (s.tips === 0 && s.spores >= game.costGloup()) { tip('Appuie sur « Atchoum ! » pour une nouvelle bestiole', 5); if (s.bought) s.tips = 1; }
+  if (s.tips === 0 && s.spores >= game.costGloup()) { tip('Achète une bestiole : chaque rebond sur un champi rapporte', 5); if (s.bought) s.tips = 1; }
   if (s.tips === 0 && s.bought) s.tips = 1;
-  if (s.tips === 1) { if (s.merges) s.tips = 2; else if (game.hasPair()) tip('Attrape une bestiole et pose-la sur sa jumelle', 5); }
+  if (s.tips === 1) { if (s.merges) s.tips = 2; else if (game.hasPair() && s.spores >= game.costFuse()) tip('Fusionne deux bestioles identiques en une plus rentable', 5); }
   else if (s.tips === 2) { tip('Fais glisser un champignon pour le changer de place', 6); s.tips = 3; }
   else if (s.tips === 3 && s.bounces > 120) { tip('Sans toucher le sol, chaque rebond rapporte plus', 6); s.tips = 4; }
 }
 const buy = (el, ok) => { snd.wake(); snd.play(ok ? 'buy' : 'no'); if (!ok) { el.classList.remove('no'); void el.offsetWidth; el.classList.add('no'); } hud(); };
 btn.gloup.onclick = () => buy(btn.gloup, game.buyGloup());
+btn.fuse.onclick = () => buy(btn.fuse, game.buyFuse());
 btn.mush.onclick = () => { const ok = game.buyMush(); buy(btn.mush, ok); if (ok) tip('Fais-le glisser où tu veux', 3); };
 btn.manure.onclick = () => { const ok = game.buyManure(); buy(btn.manure, ok); if (ok) say(W / 2, game.groundY - 120, 'Tout rapporte +30 %', '#d8ff9a', 20, 1.3); };
 
 function icons() {
   let x = btn.mush.children[0].getContext('2d'); x.setTransform(1.45, 0, 0, 1.45, 75, 26); drawMush(x, 0, 46);
-  x = btn.gloup.children[0].getContext('2d'); x.clearRect(0, 0, 220, 140); x.setTransform(1, 0, 0, 1, 110, 84); drawGloup(x, game.seedTier, 42, false, true);
-  for (const [px, py, r] of [[-72, -8, 7], [-88, 24, 5], [74, -14, 6], [90, 18, 8], [66, 34, 4]]) { x.beginPath(); x.arc(px, py, r, 0, 7); x.fillStyle = '#ffd9a0'; x.fill(); }
+  icons2();
+  x = btn.fuse.children[0].getContext('2d'); for (const [px, t, r] of [[48, 1, 26], [172, 1, 26], [110, 2, 40]]) { x.setTransform(1, 0, 0, 1, px, t === 1 ? 98 : 76); drawGloup(x, t, r, false, t === 2); }
   x = btn.manure.children[0].getContext('2d'); x.translate(75, 60);
   x.fillStyle = '#8a5a3c'; x.beginPath(); x.moveTo(-44, 36); x.bezierCurveTo(-50, 14, -28, 12, -26, 6); x.bezierCurveTo(-26, -12, -6, -8, 0, -20); x.bezierCurveTo(8, -6, 26, -10, 26, 6); x.bezierCurveTo(30, 12, 50, 14, 44, 36); x.fill();
   x.fillStyle = '#a9744f'; x.beginPath(); x.ellipse(-10, 8, 13, 5, -.2, 0, 7); x.fill();
@@ -133,27 +136,27 @@ function closeSheet() { sheetOpen = null; $('#sheet').classList.remove('on'); $(
 function page(title, html) { $('#sheetTitle').textContent = title; $('#sheetBody').innerHTML = html; return $('#sheetBody'); }
 const SHEETS = {
   roots() {
-    const b = page('Racines', `<p>Des bonus définitifs, gardés à chaque voyage. Tu as <b>${fmt(game.s.pearls)}</b> perle${game.s.pearls > 1 ? 's' : ''}.</p>` + ROOTS.map(r => {
+    const b = page('Racines', `<p>Des bonus définitifs, gardés à chaque niveau. Tu as <b>${fmt(game.s.pearls)}</b> perle${game.s.pearls > 1 ? 's' : ''}.</p>` + ROOTS.map(r => {
       const l = game.root(r.id), max = l >= r.max, cost = r.cost(l);
       return `<button class="up" data-id="${r.id}"><div><b>${r.name}</b><small>${r.fx(l)}${max ? '' : ` <u>→ ${r.fx(l + 1)}</u>`}</small></div><span class="price ${max || game.s.pearls < cost ? 'off' : ''}">${max ? 'Max' : pearl + cost}</span></button>`;
     }).join(''));
     b.querySelectorAll('.up').forEach(e => e.onclick = () => { const ok = game.buyRoot(e.dataset.id), y = b.scrollTop; snd.play(ok ? 'buy' : 'no'); if (ok) { save(); icons2(); SHEETS.roots(); b.scrollTop = y; hud(); } });
   },
   book(sel = Math.max(...game.s.seen)) {
-    news = false; const seen = t => game.s.seen.includes(t), G = GLOUPS[sel - 1];
-    const b = page('Bestiaire', `<div class="bio">${seen(sel) ? `<b>${G.name}</b><br>${G.bio}` : 'Pas encore rencontré. Continue à fusionner.'}</div><div class="book">` + GLOUPS.map((g, i) => `<button class="${i + 1 === sel ? 'sel' : ''}"><canvas width="234" height="234"></canvas>${seen(i + 1) ? g.name : '…'}</button>`).join('') + '</div>');
+    news = false; const seen = t => game.s.seen.includes(t), top = Math.max(...game.s.seen), first = Math.max(1, top - 47), list = Array.from({ length: Math.max(12, top + 3) - first + 1 }, (_, i) => first + i);
+    const b = page('Bestiaire', `<div class="bio">${seen(sel) ? `<b>${gloupName(sel)}</b> · rang ${sel}<br>${lapOf(sel) ? 'Le même, en pire. ' : ''}${GLOUPS[shapeOf(sel) - 1].bio}` : 'Pas encore rencontré. Continue à fusionner.'}</div><div class="book">` + list.map(t => `<button class="${t === sel ? 'sel' : ''}"><canvas width="234" height="234"></canvas>${seen(t) ? gloupName(t) : '…'}</button>`).join('') + '</div>');
     b.querySelectorAll('.book button').forEach((e, i) => {
-      const x = e.firstChild.getContext('2d'); x.translate(117, 134); drawGloup(x, i + 1, 62);
-      if (!seen(i + 1)) { x.setTransform(1, 0, 0, 1, 0, 0); x.globalCompositeOperation = 'source-in'; x.fillStyle = '#e6cdb2'; x.fillRect(0, 0, 234, 234); }
-      e.onclick = () => { const y = b.scrollTop; snd.play('tap'); SHEETS.book(i + 1); b.scrollTop = y; };
+      const t = list[i];
+      const x = e.firstChild.getContext('2d'); x.translate(117, 134); drawGloup(x, t, 58);
+      if (!seen(t)) { x.setTransform(1, 0, 0, 1, 0, 0); x.globalCompositeOperation = 'source-in'; x.fillStyle = '#e6cdb2'; x.fillRect(0, 0, 234, 234); }
+      e.onclick = () => { const y = b.scrollTop; snd.play('tap'); SHEETS.book(t); b.scrollTop = y; };
     });
   },
   trip() {
-    const n = biome(game.s.biome + 1), ok = game.canTravel(), g = game.b;
-    const b = page('Voyage', `<p>Tu es ici : <b>${g.name}</b>. ${g.rule}</p><div class="next" style="background:linear-gradient(${n.sky.join(',')})"><b>${n.name}</b>${n.rule}</div>
-      <p>Là-bas, chaque rebond vaut ×${fmt(n.mult / g.mult)}. Tu repars avec une bestiole et un champignon, mais tu gardes tes perles et tes racines.</p>
-      <button class="big ${ok ? '' : 'off'}">${ok ? `Partir, et gagner ${game.travelReward()} perles` : `Encore ${fmt(g.goal - game.s.earned)} spores à gagner`}</button>`);
-    b.querySelector('.big').onclick = () => { if (!game.travel()) return snd.play('no'); parts = []; texts = []; closeSheet(); repaint(); icons2(); hud(); save(); tip(`${game.b.name} : ${game.b.rule}`, 6); };
+    const n = biome(game.s.biome + 1), g = game.b, p = Math.min(100, game.s.earned / g.goal * 100);
+    page('Niveau ' + (game.s.biome + 1), `<p><b>${g.name}</b>. ${g.rule}</p><p>Tu as gagné <b>${fmt(game.s.earned)}</b> sur <b>${fmt(g.goal)}</b> depuis le début du niveau (${p.toFixed(0)} %). Dépenser ne fait pas baisser ce total.</p>
+      <div class="next" style="background:linear-gradient(${n.sky.join(',')})"><b>Niveau ${game.s.biome + 2} : ${n.name}</b>Objectif : ${fmt(n.goal)}. ${n.rule}</div>
+      <p>À l’objectif, la partie recommence toute seule au niveau suivant : une bestiole, un champi et ${game.travelReward()} perles en plus. Chaque rebond y vaudra ×${fmt(n.mult / g.mult)}. Tu gardes tes perles et tes racines.</p>`);
   },
   opts() {
     const o = game.s.opts, sw = (k, n) => `<button class="sw ${o[k] ? 'on' : ''}" data-k="${k}" role="switch" aria-checked="${o[k]}">${n}<i></i></button>`;
@@ -169,7 +172,7 @@ const SHEETS = {
     const ta = b.querySelector('textarea'); ta.value = code;
     b.querySelector('[data-a=c]').onclick = async () => { try { await navigator.clipboard.writeText(code); $('#msg').textContent = 'Copié !'; } catch { ta.focus(); ta.select(); $('#msg').textContent = 'Appuie longuement sur le texte pour le copier.'; } };
     b.querySelector('[data-a=r]').onclick = () => {
-      try { const s = JSON.parse(decodeURIComponent(escape(atob(ta.value.trim())))); if (s.v !== 1 || !Array.isArray(s.gloups) || !Array.isArray(s.mush) || !s.gloups.every(t => t >= 1 && t <= MAX_TIER)) throw 0; localStorage.setItem(KEY, JSON.stringify(s)); wiped = true; location.reload(); }
+      try { const s = JSON.parse(decodeURIComponent(escape(atob(ta.value.trim())))); if (s.v !== 1 || !Array.isArray(s.gloups) || !Array.isArray(s.mush) || !s.gloups.every(t => Number.isInteger(t) && t >= 1 && t < 700)) throw 0; localStorage.setItem(KEY, JSON.stringify(s)); wiped = true; location.reload(); }
       catch { $('#msg').textContent = 'Ce code n’est pas valide.'; }
     };
   },
@@ -186,7 +189,7 @@ const SHEETS = {
     b.querySelector('[data-a=n]').onclick = closeSheet;
     const i = b.querySelector('[data-a=i]'); if (i) i.onclick = async () => { prompt.prompt(); prompt = null; closeSheet(); };
   },
-  back(v) {},
+  back() {},
 };
 const icons2 = () => { const x = btn.gloup.children[0].getContext('2d'); x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, 220, 140); x.translate(110, 84); drawGloup(x, game.seedTier, 42, false, true); };
 document.querySelectorAll('[data-sheet]').forEach(e => e.onclick = () => { snd.wake(); openSheet(e.dataset.sheet); });
@@ -233,11 +236,24 @@ let last = 0, hudT = 0;
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = last ? Math.min(.1, (now - last) / 1000) : 0; last = now;
-  if (dt) { game.update(dt); drain(); coach(dt); }
+  if (dt) { game.update(dt); drain(); checkGoal(dt); coach(dt); }
   draw(dt); if ((hudT -= dt) <= 0) { hudT = .1; hud(); }
 }
 icons(); resize(); hud(); welcome();
+let endT = 0;
+// Objectif atteint : on fête ça, puis le niveau suivant démarre tout seul.
+function checkGoal(dt) {
+  if (!game.canTravel() || sheetOpen === 'back') return;
+  if (!endT) { endT = 2.2; snd.play('travel'); tip(`Niveau ${game.s.biome + 1} terminé ! +${game.travelReward()} perles`, 2.2); for (let i = 0; i < 6; i++) puff(40 + i * 62, game.top + 90 + (i % 2) * 70, 22, ['#ffe56b', '#ff8f6b', '#8ccf5a', '#b98cf0'][i % 4], 230); }
+  if ((endT -= dt) > 0) return;
+  endT = 0; closeSheet(); dragM = null; pid = null; game.travel(); parts = []; texts = []; repaint(); icons2(); hud(); save();
+  tip(`Niveau ${game.s.biome + 1}, ${game.b.name} : ${game.b.rule} Objectif : ${fmt(game.b.goal)}`, 6);
+}
 if (!standalone && (ios || /Android/.test(navigator.userAgent)) && !game.s.bounces && !sheetOpen) openSheet('install');
 requestAnimationFrame(frame);
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  const had = !!navigator.serviceWorker.controller; let done = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !done) { done = true; save(); location.reload(); } }); // nouvelle version prête
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
 if (location.hostname === 'localhost') { window.__game = game; navigator.serviceWorker?.register('sw.js'); }

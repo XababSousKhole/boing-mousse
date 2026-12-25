@@ -8,12 +8,11 @@ Sur iPhone : ouvrir le lien dans Safari, puis Partager → Sur l'écran d'accuei
 
 ## Règles
 
-- La fleur éternue des bestioles. Chaque rebond sur un champignon rapporte des spores.
-- Sans toucher le sol, chaque rebond rapporte plus.
-- Attrape une bestiole et pose-la sur sa jumelle pour les fusionner (12 rangs).
+- Chaque rebond d'une bestiole sur un champignon rapporte des spores. Rien n'arrive au hasard : tout s'achète.
+- **+ Bestiole**, **+ Champi** (10 maximum), **Fusion** (deux identiques en donnent une plus rentable, rangs infinis) et **Engrais** (+30 % sur tout).
 - Fais glisser les champignons pour les placer.
-- Touche la luciole quand elle passe : bonus.
-- Remplis la barre pour voyager vers le marais suivant et gagner des perles (bonus définitifs).
+- Quand le total gagné depuis le début du niveau atteint l'objectif, la partie recommence avec un objectif plus élevé.
+- Les perles achètent des bonus définitifs.
 
 ## Code
 

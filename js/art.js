@@ -1,5 +1,5 @@
 // Tous les dessins, en vectoriel sur canvas : bestioles, champignons, fleur, décor.
-import { W, GLOUPS, GEYSERS } from './data.js';
+import { W, GEYSERS, shapeOf, lapOf, gloupColors } from './data.js';
 
 const TAU = Math.PI * 2;
 const INK = '#2b1b33';
@@ -36,9 +36,13 @@ function mouth(c, x, y, w, open) {
   else { c.arc(x, y - w * .4, w * .7, .2 * Math.PI, .8 * Math.PI); c.lineWidth = Math.max(1.4, w * .22); c.lineCap = 'round'; c.strokeStyle = INK; c.stroke(); }
 }
 
-export function drawGloup(c, t, r, blink = false, open = false) {
-  const G = GLOUPS[t - 1];
+export function drawGloup(c, rank, r, blink = false, open = false) {
+  const G = gloupColors(rank), t = shapeOf(rank), lap = lapOf(rank);
   c.save();
+  if (lap) { // halo et étoiles des rangs supérieurs
+    const h = c.createRadialGradient(0, 0, r * .8, 0, 0, r * 1.6); h.addColorStop(0, G.c + 'cc'); h.addColorStop(1, G.c + '00'); el(c, 0, 0, r * 1.6, r * 1.6); fill(c, h);
+    for (let i = 0, n = Math.min(8, lap); i < n; i++) { const a = Math.PI * (.5 + (i - (n - 1) / 2) * .17), x = Math.cos(a) * r * 1.42, y = Math.sin(a) * r * 1.42; c.beginPath(); for (let j = 0; j < 10; j++) { const q = j * Math.PI / 5 - Math.PI / 2, z = r * (j % 2 ? .08 : .18); c.lineTo(x + Math.cos(q) * z, y + Math.sin(q) * z); } c.closePath(); fill(c, '#ffe56b'); }
+  }
   // accessoires derrière
   if (t === 8) for (const s of [-1, 1]) { c.beginPath(); c.moveTo(s * r * .35, -r * .7); c.quadraticCurveTo(s * r * .95, -r * 1.05, s * r * .8, -r * 1.55); c.quadraticCurveTo(s * r * 1.25, -r * .95, s * r * .8, -r * .4); fill(c, '#fbe6b8'); }
   if (t === 5) for (const s of [-1, 1]) { el(c, s * r * .62, -r * .78, r * .3, r * .34); fill(c, G.d); }
