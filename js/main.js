@@ -10,7 +10,9 @@ let wiped = false;
 const save = () => { if (wiped) return; try { localStorage.setItem(KEY, game.serialize()); } catch { /* stockage plein ou bloqué */ } };
 
 const game = new Game(load());
-snd.setOpts(game.s.opts);
+// Anciens réglages oui/non : convertis en volumes.
+for (const [k, v] of [['sound', .8], ['music', .6]]) if (typeof game.s.opts[k] !== 'number') game.s.opts[k] = game.s.opts[k] === false ? 0 : v;
+snd.setOpts(game.s.opts); snd.track(game.s.biome);
 navigator.storage?.persist?.().catch(() => {});
 
 // ---------- écran ----------
@@ -38,17 +40,17 @@ const say = (x, y, s, col = '#fff', size = 15, life = .85) => { if (texts.length
 
 function drain() {
   for (const e of game.events) {
-    if (e.k === 'boing') { snd.play(e.crit ? 'crit' : 'boing', e.t, e.mult); puff(e.x, e.y, e.crit ? 14 : 4, '#ffe08a', e.crit ? 170 : 80); say(e.x, e.y - 22, '+' + fmt(e.v), e.crit ? '#ffe56b' : '#fff', e.crit ? 24 : 13 + Math.min(5, e.mult)); }
-    else if (e.k === 'thud') puff(e.x, e.y, 2, game.b.moss, 40, 20);
-    else if (e.k === 'geyser') { snd.play('geyser'); puff(e.x, e.y - 8, 14, '#ffd0a0', 110, 190); }
+    if (e.k === 'boing') { snd.play(e.crit ? 'crit' : 'boing', e.t, e.mult, e.x); puff(e.x, e.y, e.crit ? 14 : 4, '#ffe08a', e.crit ? 170 : 80); say(e.x, e.y - 22, '+' + fmt(e.v), e.crit ? '#ffe56b' : '#fff', e.crit ? 24 : 13 + Math.min(5, e.mult)); }
+    else if (e.k === 'thud') { snd.play('thud', 0, 1, e.x); puff(e.x, e.y, 2, game.b.moss, 40, 20); }
+    else if (e.k === 'geyser') { snd.play('geyser', 0, 1, e.x); puff(e.x, e.y - 8, 14, '#ffd0a0', 110, 190); }
     else if (e.k === 'sneeze') { flower = 1; snd.play('sneeze'); puff(W / 2, game.top + 8, 9, '#ffe9b0', 100, -60); }
-    else if (e.k === 'merge') { snd.play('merge', e.t); puff(e.x, e.y, 22, gloupColors(e.t).c, 190); shake = Math.min(7, 2 + e.t * .5); say(e.x, e.y - 34, gloupName(e.t), '#fff', 19, 1.2); }
+    else if (e.k === 'merge') { snd.play('merge', e.t, 1, e.x); puff(e.x, e.y, 22, gloupColors(e.t).c, 190); shake = Math.min(7, 2 + e.t * .5); say(e.x, e.y - 34, gloupName(e.t), '#fff', 19, 1.2); }
     else if (e.k === 'new' && e.t > 1) { news = true; tip(`Nouvelle bestiole : ${gloupName(e.t)} ! +1 perle`, 3.2); }
     else if (e.k === 'mush') { puff(e.x, game.groundY - 90, 14, '#ffb7a0', 120); }
     else if (e.k === 'manure') puff(W / 2, game.groundY - 10, 26, '#8ccf5a', 230, 120);
-    else if (e.k === 'fly') { snd.play('fly'); puff(e.x, e.y, 26, '#ffe56b', 210); say(e.x, e.y - 26, 'Frénésie ×3 !', '#ffe56b', 22, 1.6); }
+    else if (e.k === 'fly') { snd.play('fly', 0, 1, e.x); puff(e.x, e.y, 26, '#ffe56b', 210); say(e.x, e.y - 26, 'Frénésie ×3 !', '#ffe56b', 22, 1.6); }
     else if (e.k === 'poor') { snd.play('no'); say(e.x, e.y - 34, `Fusion : ${fmt(e.v)}`, '#ffb3a8', 17, 1.3); }
-    else if (e.k === 'travel') snd.play('travel');
+    else if (e.k === 'travel') snd.track(game.s.biome);
   }
   game.events.length = 0;
 }
@@ -159,11 +161,11 @@ const SHEETS = {
       <p>À l’objectif, la partie recommence toute seule au niveau suivant : une bestiole, un champi et ${game.travelReward()} perles en plus. Chaque rebond y vaudra ×${fmt(n.mult / g.mult)}. Tu gardes tes perles et tes racines.</p>`);
   },
   opts() {
-    const o = game.s.opts, sw = (k, n) => `<button class="sw ${o[k] ? 'on' : ''}" data-k="${k}" role="switch" aria-checked="${o[k]}">${n}<i></i></button>`;
-    const b = page('Réglages', sw('sound', 'Bruitages') + sw('music', 'Musique') + `<br>${standalone ? '' : '<button class="big alt" data-a="install">Installer sur l’écran d’accueil</button>'}
+    const o = game.s.opts, pct = v => v ? Math.round(v * 100) + ' %' : 'Coupé', sw = (k, n) => `<label class="vol"><span>${n}</span><input type="range" min="0" max="100" step="5" value="${Math.round(o[k] * 100)}" data-k="${k}"><b>${pct(o[k])}</b></label>`;
+    const b = page('Réglages', sw('sound', 'Bruitages') + sw('music', 'Musique') + `<p class="fine">Pas de son sur iPhone ? Désactive le mode silencieux. C’est encore mieux avec des écouteurs.</p>${standalone ? '' : '<button class="big alt" data-a="install">Installer sur l’écran d’accueil</button>'}
       <button class="big alt" data-a="save">Sauvegarder ou transférer ma partie</button><button class="big alt" data-a="reset">Tout recommencer</button>
       <p class="fine">Bestioles fusionnées : ${game.s.merges}. Rebonds : ${fmt(game.s.bounces)}. Pas de pub, pas d’achats, et tout reste sur ton téléphone.</p>`);
-    b.querySelectorAll('.sw').forEach(e => e.onclick = () => { o[e.dataset.k] = !o[e.dataset.k]; snd.setOpts(o); snd.play('tap'); save(); SHEETS.opts(); });
+    b.querySelectorAll('.vol input').forEach(e => { e.oninput = () => { o[e.dataset.k] = e.value / 100; e.nextElementSibling.textContent = pct(o[e.dataset.k]); snd.setOpts(o); }; e.onchange = () => { if (e.dataset.k === 'sound') snd.play('merge', 1); save(); }; });
     b.querySelectorAll('[data-a]').forEach(e => e.onclick = () => openSheet(e.dataset.a));
   },
   save() {
@@ -205,7 +207,7 @@ play.addEventListener('pointerdown', e => {
   snd.wake(); if (pid !== null) return; const [x, y] = pos(e), p = game.pick(x, y); if (!p) return;
   if (p.k === 'fly') { game.catchFly(); return; }
   pid = e.pointerId; try { play.setPointerCapture(pid); } catch { /* pointeur déjà relâché */ }
-  if (p.k === 'gloup') { game.hold(p.g); trail = [[x, y, performance.now()]]; } else dragM = p;
+  if (p.k === 'gloup') { game.hold(p.g); snd.play('grab', 0, 1, x); trail = [[x, y, performance.now()]]; } else dragM = p;
 });
 play.addEventListener('pointermove', e => {
   if (e.pointerId !== pid) return; const [x, y] = pos(e);
@@ -256,4 +258,4 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !done) { done = true; save(); location.reload(); } }); // nouvelle version prête
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
-if (location.hostname === 'localhost') { window.__game = game; navigator.serviceWorker?.register('sw.js'); }
+if (location.hostname === 'localhost') { window.__game = game; window.__snd = snd; navigator.serviceWorker?.register('sw.js'); }
