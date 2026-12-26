@@ -107,6 +107,17 @@ export function drawMush(c, i, foot, squash = 0, lift = false) {
   if (lift) { c.beginPath(); c.ellipse(0, 8, 60, 24, 0, 0, TAU); c.setLineDash([5, 6]); c.lineWidth = 2; c.strokeStyle = 'rgba(255,255,255,.85)'; c.stroke(); c.setLineDash([]); }
 }
 
+// Mini-case : quatre champignons tournés vers l'intérieur, tenus par une liane. (0,0) = centre.
+export function drawCage(c, side, hits, shake, grabbed) {
+  const h = side / 2, k = side / 100;
+  c.beginPath(); c.roundRect(-h, -h, side, side, 16); fill(c, `rgba(255,246,230,${.2 + shake * .3})`);
+  c.lineCap = 'round'; c.lineJoin = 'round';
+  c.beginPath(); c.roundRect(-h - 17, -h - 17, side + 34, side + 34, 30); c.lineWidth = 8; c.strokeStyle = '#3f7a45'; c.stroke(); c.lineWidth = 2.5; c.strokeStyle = '#7dba5b'; c.stroke();
+  for (const [x, y, r] of [[-1, -1, .8], [1, -1, -.8], [1, 1, .8], [-1, 1, -.8]]) { el(c, x * (h + 14), y * (h + 14), 13, 6, r); fill(c, '#8ccf5a'); }
+  for (let i = 0; i < 4; i++) { c.save(); c.rotate(i * Math.PI / 2); c.translate(0, h); c.scale(k, 1); drawMush(c, i, 12, hits[i]); c.restore(); }
+  if (grabbed) { c.beginPath(); c.roundRect(-h - 28, -h - 28, side + 56, side + 56, 38); c.setLineDash([6, 7]); c.lineWidth = 2; c.strokeStyle = 'rgba(255,255,255,.9)'; c.stroke(); c.setLineDash([]); }
+}
+
 // La fleur enrhumée qui éternue les bestioles. (0,0) = narine, tête en bas.
 export function drawFlower(c, s, t) {
   c.save(); c.rotate(Math.sin(t * 1.1) * .05);

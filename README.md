@@ -10,7 +10,8 @@ Sur iPhone : ouvrir le lien dans Safari, puis Partager → Sur l'écran d'accuei
 
 - Chaque rebond d'une bestiole sur un champignon rapporte des spores. Rien n'arrive au hasard : tout s'achète.
 - **+ Bestiole**, **+ Champi** (10 maximum), **Fusion** (deux identiques en donnent une plus rentable, rangs infinis) et **Engrais** (+30 % sur tout).
-- Fais glisser les champignons pour les placer.
+- Fais glisser un champignon pour le placer, touche-le pour le tourner (sol, mur gauche, plafond, mur droit). On le traverse par derrière.
+- **Mini-case** (dès 4 champignons) : enferme les bestioles, attrape le bord et secoue. Plus tu secoues, plus chaque touche rapporte, jusqu'à ×10.
 - Quand le total gagné depuis le début du niveau atteint l'objectif, la partie recommence avec un objectif plus élevé.
 - Les perles achètent des bonus définitifs.
 

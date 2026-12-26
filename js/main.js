@@ -1,6 +1,6 @@
 import { W, GLOUPS, ROOTS, biome, fmt, radius, shapeOf, lapOf, gloupName, gloupColors } from './data.js';
 import { Game } from './game.js';
-import { drawGloup, drawMush, drawFlower, drawFly, paintScene } from './art.js';
+import { drawGloup, drawMush, drawCage, drawFlower, drawFly, paintScene } from './art.js';
 import * as snd from './audio.js';
 
 const $ = s => document.querySelector(s);
@@ -22,7 +22,7 @@ function resize() {
   const w = app.clientWidth, h = app.clientHeight; if (!w || !h) return;
   S = w / W; D = Math.min(3, window.devicePixelRatio || 1); H = h / S;
   for (const cv of [scene, play]) { cv.width = Math.round(w * D); cv.height = Math.round(h * D); }
-  const gy = H - $('#panel').offsetHeight / S - 12, top = $('#goal').getBoundingClientRect().bottom / S - app.getBoundingClientRect().top / S + 52;
+  const gy = H - $('#panel').offsetHeight / S - 12, top = $('#goal').getBoundingClientRect().bottom / S - app.getBoundingClientRect().top / S + 52; // le chapeau de la fleur
   game.setBounds(gy, top); sprites = {}; repaint();
 }
 function repaint() { sc.setTransform(S * D, 0, 0, S * D, 0, 0); paintScene(sc, H, game.b, game, game.s.biome); }
@@ -34,13 +34,15 @@ function sprite(t, st) {
 }
 
 // ---------- effets ----------
-let parts = [], texts = [], flower = 0, shake = 0;
+let parts = [], texts = [], flower = 0, shake = 0, jar = 0, jarT = 0;
 const puff = (x, y, n, col, sp = 90, up = 40) => { for (let i = 0; i < n && parts.length < 160; i++) { const a = Math.random() * 6.28, v = sp * (.3 + Math.random()); parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - up, l: .5 + Math.random() * .4, a: 0, r: 1.5 + Math.random() * 2.6, col }); } };
 const say = (x, y, s, col = '#fff', size = 15, life = .85) => { if (texts.length > 26) texts.shift(); texts.push({ x: Math.max(34, Math.min(W - 34, x)), y, s, col, size, a: 0, l: life }); };
 
 function drain() {
   for (const e of game.events) {
-    if (e.k === 'boing') { snd.play(e.crit ? 'crit' : 'boing', e.t, e.mult, e.x); puff(e.x, e.y, e.crit ? 14 : 4, '#ffe08a', e.crit ? 170 : 80); say(e.x, e.y - 22, '+' + fmt(e.v), e.crit ? '#ffe56b' : '#fff', e.crit ? 24 : 13 + Math.min(5, e.mult)); }
+    if (e.k === 'boing') { snd.play(e.crit ? 'crit' : 'boing', e.t, e.mult, e.x); puff(e.x, e.y, e.crit ? 14 : e.cage ? 2 : 4, '#ffe08a', e.crit ? 170 : 80); if (e.cage) jar += e.v; else say(e.x, e.y - 22, '+' + fmt(e.v), e.crit ? '#ffe56b' : '#fff', e.crit ? 24 : 13 + Math.min(5, e.mult)); }
+    else if (e.k === 'turn') { snd.play('tap', 0, 1, e.x); puff(e.x, e.y, 6, '#fff3dc', 70); }
+    else if (e.k === 'cage') snd.play(e.on ? 'merge' : 'grab');
     else if (e.k === 'thud') { snd.play('thud', 0, 1, e.x); puff(e.x, e.y, 2, game.b.moss, 40, 20); }
     else if (e.k === 'geyser') { snd.play('geyser', 0, 1, e.x); puff(e.x, e.y - 8, 14, '#ffd0a0', 110, 190); }
     else if (e.k === 'sneeze') { flower = 1; snd.play('sneeze'); puff(W / 2, game.top + 8, 9, '#ffe9b0', 100, -60); }
@@ -53,6 +55,8 @@ function drain() {
     else if (e.k === 'travel') snd.track(game.s.biome);
   }
   game.events.length = 0;
+  // Les gains de la mini-case sont regroupés, sinon l'écran se remplit de chiffres.
+  if (jar && game.cg && game.t - jarT > .28) { jarT = game.t; const q = game.cg; say(q.x + (Math.random() - .5) * q.side, q.y - q.side / 2 - 30, '+' + fmt(jar), game.shake > .4 ? '#ffe56b' : '#fff', 17 + game.shake * 13, .95); jar = 0; }
 }
 
 function draw(dt) {
@@ -62,7 +66,13 @@ function draw(dt) {
   c.setTransform(S * D, 0, 0, S * D, ox * S * D, oy * S * D);
 
   if (game.b.wind) { const w = Math.sin(t * .45); c.strokeStyle = 'rgba(255,255,255,.4)'; c.lineWidth = 2; c.lineCap = 'round'; for (let i = 0; i < 6; i++) { const x = ((i * 97 + t * 130 * w) % 470 + 470) % 470 - 40, y = game.top + 50 + i * 47; c.beginPath(); c.moveTo(x, y); c.quadraticCurveTo(x + 22 * w, y - 7, x + 46 * w, y); c.stroke(); } }
-  game.s.mush.forEach((m, i) => { const y = game.mushY(m), hit = m.hit ? Math.max(0, 1 - (t - m.hit) * 5) : 0; c.save(); c.translate(m.x, y); drawMush(c, i, game.ground(m.x) - y, hit, dragM && dragM.m === m); c.restore(); });
+  const free = game.freeMush, i0 = game.s.mush.length - free.length;
+  free.forEach((m, i) => {
+    const y = game.mushY(m), hit = m.hit ? Math.max(0, 1 - (t - m.hit) * 5) : 0, a = m.a || 0;
+    let v = angles.get(m) ?? a; v += (((a - v) % 360 + 540) % 360 - 180) * Math.min(1, dt * 16); angles.set(m, v);
+    c.save(); c.translate(m.x, y); c.rotate(v * Math.PI / 180); drawMush(c, i + i0, Math.max(14, game.stem(m, y)), hit, dragM && dragM.m === m); c.restore();
+  });
+  if (game.cg) { const q = game.cg; c.save(); c.translate(q.x, q.y); drawCage(c, q.side, q.hit.map(h => Math.max(0, 1 - (t - h) * 6) * .6), game.shake, dragM && dragM.k === 'cage'); c.restore(); }
   c.save(); c.translate(W / 2, game.top); drawFlower(c, flower, t); c.restore();
 
   const held = game.held;
@@ -92,11 +102,14 @@ const btn = { gloup: $('#bGloup'), mush: $('#bMush'), manure: $('#bManure'), fus
 const cheapRoot = () => ROOTS.some(r => game.root(r.id) < r.max && game.s.pearls >= r.cost(game.root(r.id)));
 function hud() {
   const s = game.s, b = game.b;
-  set($('#spores'), fmt(s.spores)); set($('#rate'), fmt(s.rate * (game.boost > 0 ? 3 : 1)) + ' / s'); set($('#pearls'), fmt(s.pearls));
+  set($('#spores'), fmt(s.spores)); set($('#rate'), fmt(game.live) + ' / s'); set($('#pearls'), fmt(s.pearls));
   const p = Math.min(1, s.earned / b.goal), ready = p >= 1;
   $('#goalFill').style.width = p * 100 + '%'; set($('#goalName'), `Niveau ${s.biome + 1}`); set($('#goalNum'), ready ? 'Terminé !' : `${fmt(s.earned)} / ${fmt(b.goal)}`);
   $('#goal').classList.toggle('ready', ready);
   $('#boost').hidden = !(game.boost > 0); set($('#boost'), `Frénésie ×3 : ${Math.ceil(game.boost)} s`);
+  const sm = game.shakeMult, on = !!game.cg, nm = s.mush.length;
+  $('#shake').hidden = sm < 1.15; set($('#shake b'), 'Secousse ×' + sm.toFixed(1).replace('.', ',')); $('#shake i').style.width = game.shake * 100 + '%';
+  set($('#bCage span'), nm < 4 ? `Case ${nm}/4` : on ? 'Ouvrir' : 'Mini-case'); $('#bCage').classList.toggle('on', on); $('#bCage').classList.toggle('off', nm < 4);
   const full = game.full(), cg = game.costGloup(), cm = game.costMush(), ce = game.costManure(), cf = game.costFuse(), pair = game.hasPair();
   set(btn.fuse.children[2], pair ? fmt(cf) : '0 paire'); btn.fuse.classList.toggle('off', !pair || s.spores < cf);
   set(btn.gloup.children[2], full ? 'Plein' : fmt(cg)); btn.gloup.classList.toggle('off', full || s.spores < cg);
@@ -104,6 +117,7 @@ function hud() {
   set(btn.manure.children[2], fmt(ce)); btn.manure.classList.toggle('off', s.spores < ce);
   const dots = document.querySelectorAll('.dot'); dots[0].hidden = !cheapRoot(); dots[1].hidden = !news; dots[2].hidden = true;
 }
+const nTips = n => game.s.tips >= 3 && game.s.mush.length >= n;
 function coach(dt) {
   if (tipT > 0) { if ((tipT -= dt) <= 0) $('#tip').hidden = true; return; }
   const s = game.s; if (sheetOpen) return;
@@ -111,11 +125,18 @@ function coach(dt) {
   if (s.tips === 0 && s.bought) s.tips = 1;
   if (s.tips === 1) { if (s.merges) s.tips = 2; else if (game.hasPair() && s.spores >= game.costFuse()) tip('Fusionne deux bestioles identiques en une plus rentable', 5); }
   else if (s.tips === 2) { tip('Fais glisser un champignon pour le changer de place', 6); s.tips = 3; }
+  else if (nTips(2) && !s.tTurn) { tip('Touche un champignon pour le tourner : mur, plafond, sol', 6); s.tTurn = 1; }
+  else if (nTips(4) && !s.tCage) { tip('Tu as 4 champis : essaie la Mini-case, en haut à droite !', 7); s.tCage = 1; }
+  else if (game.cg && !s.tShake) { tip('Attrape le bord de la case et secoue dans tous les sens !', 7); s.tShake = 1; }
   else if (s.tips === 3 && s.bounces > 120) { tip('Sans toucher le sol, chaque rebond rapporte plus', 6); s.tips = 4; }
 }
 const buy = (el, ok) => { snd.wake(); snd.play(ok ? 'buy' : 'no'); if (!ok) { el.classList.remove('no'); void el.offsetWidth; el.classList.add('no'); } hud(); };
 btn.gloup.onclick = () => buy(btn.gloup, game.buyGloup());
 btn.fuse.onclick = () => buy(btn.fuse, game.buyFuse());
+$('#bCage').onclick = () => {
+  snd.wake(); if (game.toggleCage()) { tipT = 0; $('#tip').hidden = true; if (dragM) dragM = null; hud(); save(); }
+  else { snd.play('no'); tip('Il faut 4 champignons pour fabriquer la mini-case', 3); }
+};
 btn.mush.onclick = () => { const ok = game.buyMush(); buy(btn.mush, ok); if (ok) tip('Fais-le glisser où tu veux', 3); };
 btn.manure.onclick = () => { const ok = game.buyManure(); buy(btn.manure, ok); if (ok) say(W / 2, game.groundY - 120, 'Tout rapporte +30 %', '#d8ff9a', 20, 1.3); };
 
@@ -162,10 +183,11 @@ const SHEETS = {
   },
   opts() {
     const o = game.s.opts, pct = v => v ? Math.round(v * 100) + ' %' : 'Coupé', sw = (k, n) => `<label class="vol"><span>${n}</span><input type="range" min="0" max="100" step="5" value="${Math.round(o[k] * 100)}" data-k="${k}"><b>${pct(o[k])}</b></label>`;
-    const b = page('Réglages', sw('sound', 'Bruitages') + sw('music', 'Musique') + `<p class="fine">Pas de son sur iPhone ? Désactive le mode silencieux. C’est encore mieux avec des écouteurs.</p>${standalone ? '' : '<button class="big alt" data-a="install">Installer sur l’écran d’accueil</button>'}
+    const b = page('Réglages', sw('sound', 'Bruitages') + sw('music', 'Musique') + `<button class="big alt" data-m>${o.motion ? 'Secouer le téléphone : activé' : 'Activer « secouer le téléphone »'}</button><p class="fine">Pas de son sur iPhone ? Désactive le mode silencieux. C’est encore mieux avec des écouteurs.</p>${standalone ? '' : '<button class="big alt" data-a="install">Installer sur l’écran d’accueil</button>'}
       <button class="big alt" data-a="save">Sauvegarder ou transférer ma partie</button><button class="big alt" data-a="reset">Tout recommencer</button>
       <p class="fine">Bestioles fusionnées : ${game.s.merges}. Rebonds : ${fmt(game.s.bounces)}. Pas de pub, pas d’achats, et tout reste sur ton téléphone.</p>`);
     b.querySelectorAll('.vol input').forEach(e => { e.oninput = () => { o[e.dataset.k] = e.value / 100; e.nextElementSibling.textContent = pct(o[e.dataset.k]); snd.setOpts(o); }; e.onchange = () => { if (e.dataset.k === 'sound') snd.play('merge', 1); save(); }; });
+    b.querySelector('[data-m]').onclick = async e => { if (o.motion) { o.motion = false; motion(false); } else { o.motion = await motion(true); if (!o.motion) { e.target.textContent = 'Refusé ou indisponible sur cet appareil'; return; } } save(); SHEETS.opts(); };
     b.querySelectorAll('[data-a]').forEach(e => e.onclick = () => openSheet(e.dataset.a));
   },
   save() {
@@ -201,25 +223,50 @@ $('#veil').onclick = closeSheet;
 addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet(); });
 
 // ---------- toucher ----------
-let dragM = null, pid = null, trail = [];
+const angles = new WeakMap();
+let dragM = null, downAt = null, pid = null, trail = [];
 const pos = e => { const r = play.getBoundingClientRect(); return [(e.clientX - r.left) / S, (e.clientY - r.top) / S]; };
 play.addEventListener('pointerdown', e => {
   snd.wake(); if (pid !== null) return; const [x, y] = pos(e), p = game.pick(x, y); if (!p) return;
   if (p.k === 'fly') { game.catchFly(); return; }
   pid = e.pointerId; try { play.setPointerCapture(pid); } catch { /* pointeur déjà relâché */ }
-  if (p.k === 'gloup') { game.hold(p.g); snd.play('grab', 0, 1, x); trail = [[x, y, performance.now()]]; } else dragM = p;
+  downAt = [x, y, performance.now()];
+  if (p.k === 'gloup') { game.hold(p.g); game.fingers = true; snd.play('grab', 0, 1, x); trail = [[x, y, performance.now()]]; } else dragM = p;
 });
 play.addEventListener('pointermove', e => {
   if (e.pointerId !== pid) return; const [x, y] = pos(e);
-  if (dragM) game.moveMush(dragM.m, x + dragM.dx, y + dragM.dy); else { game.drag(x, y); trail.push([x, y, performance.now()]); if (trail.length > 6) trail.shift(); }
+  if (downAt && Math.hypot(x - downAt[0], y - downAt[1]) > 7) downAt = null;
+  if (dragM && dragM.k === 'cage') { if (game.cg) game.moveCage(x + dragM.dx, y + dragM.dy); }
+  else if (dragM) { if (!downAt) game.moveMush(dragM.m, x + dragM.dx, y + dragM.dy); } else { game.drag(x, y); trail.push([x, y, performance.now()]); if (trail.length > 6) trail.shift(); }
 });
 const up = e => {
-  if (e.pointerId !== pid) return; pid = null; dragM = null;
+  if (e.pointerId !== pid) return; pid = null;
+  // Appui bref sans bouger : le champignon pivote d'un quart de tour.
+  if (e.type === 'pointerup' && dragM && dragM.k === 'mush' && downAt && performance.now() - downAt[2] < 350) game.turn(dragM.m);
+  dragM = null; game.fingers = false;
   if (game.held) { const a = trail[0], b = trail[trail.length - 1], d = Math.max(16, performance.now() - a[2]) / 1000; game.release((b[0] - a[0]) / d, (b[1] - a[1]) / d); }
 };
 play.addEventListener('pointerup', up); play.addEventListener('pointercancel', up);
 for (const ev of ['gesturestart', 'contextmenu', 'dblclick']) document.addEventListener(ev, e => { if (!e.target.closest?.('textarea')) e.preventDefault(); });
 document.addEventListener('pointerup', snd.wake);
+
+// ---------- secouer le téléphone ----------
+const grav = [0, 0, 0];
+function onMotion(e) {
+  const a = e.acceleration, g = e.accelerationIncludingGravity; let x, y;
+  if (a && a.x !== null) { x = a.x; y = a.y; }
+  else if (g && g.x !== null) { grav[0] += (g.x - grav[0]) * .1; grav[1] += (g.y - grav[1]) * .1; x = g.x - grav[0]; y = g.y - grav[1]; }
+  else return;
+  game.jolt(x, y);
+}
+// iOS demande une autorisation, et seulement après un appui.
+async function motion(on) {
+  removeEventListener('devicemotion', onMotion); if (!on) return false;
+  const D = window.DeviceMotionEvent; if (!D) return false;
+  try { if (D.requestPermission && await D.requestPermission() !== 'granted') return false; } catch { return false; }
+  addEventListener('devicemotion', onMotion); return true;
+}
+if (game.s.opts.motion) document.addEventListener('click', () => motion(true), { once: true });
 
 // ---------- vie de l'appli ----------
 const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
