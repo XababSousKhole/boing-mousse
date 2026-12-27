@@ -140,6 +140,16 @@ $('#bCage').onclick = () => {
 btn.mush.onclick = () => { const ok = game.buyMush(); buy(btn.mush, ok); if (ok) tip('Fais-le glisser où tu veux', 3); };
 btn.manure.onclick = () => { const ok = game.buyManure(); buy(btn.manure, ok); if (ok) say(W / 2, game.groundY - 120, 'Tout rapporte +30 %', '#d8ff9a', 20, 1.3); };
 
+// Garder le doigt appuyé : achète en continu tant qu'il y a de quoi payer.
+for (const [el, go] of [[btn.gloup, () => game.buyGloup()], [btn.fuse, () => game.buyFuse()], [btn.manure, () => game.buyManure()]]) {
+  let wait = 0, loop = 0, held = false;
+  const stop = () => { clearTimeout(wait); clearInterval(loop); };
+  el.addEventListener('pointerdown', () => { stop(); held = false; wait = setTimeout(() => { held = true; loop = setInterval(() => { if (go()) { snd.play('buy'); hud(); } }, 110); }, 350); });
+  for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) el.addEventListener(ev, stop);
+  document.addEventListener('visibilitychange', stop);
+  el.addEventListener('click', e => { if (held) { held = false; e.stopImmediatePropagation(); } }, true);
+}
+
 function icons() {
   let x = btn.mush.children[0].getContext('2d'); x.setTransform(1.45, 0, 0, 1.45, 75, 26); drawMush(x, 0, 46);
   icons2();

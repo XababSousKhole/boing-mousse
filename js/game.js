@@ -125,10 +125,10 @@ export class Game {
   value(t) {
     return tierValue(t) * this.b.mult * Math.pow(1.3, this.s.manure) * (1 + 0.3 * this.root('spore')) * (this.boost > 0 ? 3 : 1);
   }
-  costGloup() { return Math.ceil(this.b.mult * 8 * Math.pow(1.075, this.s.bought) * tierValue(this.seedTier) ** 0.8); }
+  costGloup() { return Math.ceil(this.b.mult * 5 * Math.pow(1.03, this.s.bought) * tierValue(this.seedTier) ** 0.8); }
   costMush() { const n = this.s.mush.length; return n >= MAX_MUSH ? Infinity : Math.ceil(this.b.mult * 40 * Math.pow(5, n - 1)); }
   costManure() { return Math.ceil(this.b.mult * 45 * Math.pow(1.95, this.s.manure)); }
-  costFuse() { return Math.ceil(this.b.mult * 14 * Math.pow(1.08, this.s.fused) * (1 - 0.1 * this.root('glue'))); }
+  costFuse() { return Math.ceil(this.b.mult * 6 * Math.pow(1.03, this.s.fused) * (1 - 0.1 * this.root('glue'))); }
   // Les deux plus petites bestioles identiques.
   pair() {
     const by = {};
